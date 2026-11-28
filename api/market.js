@@ -62,10 +62,11 @@ class HttpError extends Error {
 const schema = [
   `CREATE TABLE IF NOT EXISTS market_users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), full_name text NOT NULL, email text NOT NULL,
-    phone text, password_hash text NOT NULL, role text NOT NULL DEFAULT 'buyer'
+    business_name text NOT NULL DEFAULT '', phone text, password_hash text NOT NULL, role text NOT NULL DEFAULT 'buyer'
       CHECK (role IN ('buyer','seller','admin','super_admin')),
     is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE market_users ADD COLUMN IF NOT EXISTS business_name text NOT NULL DEFAULT ''`,
   `CREATE UNIQUE INDEX IF NOT EXISTS market_users_email_uq ON market_users (lower(email))`,
   `CREATE TABLE IF NOT EXISTS market_sessions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES market_users(id) ON DELETE CASCADE,
@@ -476,7 +477,7 @@ async function currentUser(req, db, required = false) {
     return null;
   }
   const { rows } = await db.query(
-    `SELECT u.id,u.full_name,u.email,u.phone,u.role,s.id AS session_id
+    `SELECT u.id,u.full_name,u.email,u.business_name,u.phone,u.role,s.id AS session_id
      FROM market_sessions s JOIN market_users u ON u.id=s.user_id
      WHERE s.token_hash=$1 AND s.expires_at>now() AND u.is_active=true LIMIT 1`, [sha256(token)]
   );
@@ -778,7 +779,7 @@ async function authRegister(db, req, res, body) {
   try {
     await client.query('BEGIN');
     const created = await client.query(
-      'INSERT INTO market_users(full_name,email,phone,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id,full_name,email,phone,role',
+      'INSERT INTO market_users(full_name,email,phone,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id,full_name,email,business_name,phone,role',
       [fullName,email,phone,hash,role]
     );
     user = created.rows[0];
@@ -810,7 +811,7 @@ async function authLogin(db, req, res, body) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   const email = cleanEmail(body.email);
   await rateLimit(db, 'login', ip + '|' + email, 8, 15);
-  const { rows } = await db.query('SELECT id,full_name,email,phone,password_hash,role,is_active FROM market_users WHERE lower(email)=$1 LIMIT 1', [email]);
+  const { rows } = await db.query('SELECT id,full_name,email,business_name,phone,password_hash,role,is_active FROM market_users WHERE lower(email)=$1 LIMIT 1', [email]);
   const user = rows[0];
   if (!user || !user.is_active || !(await passwordVerify(String(body.password || ''), user.password_hash))) throw new HttpError(401, 'Email or password is incorrect.');
   await createSession(db, res, user.id);
@@ -819,7 +820,7 @@ async function authLogin(db, req, res, body) {
 }
 
 function publicUser(user) {
-  return { id: user.id, full_name: user.full_name, email: user.email, phone: user.phone || '', role: user.role };
+  return { id: user.id, full_name: user.full_name, email: user.email, business_name: user.business_name || '', phone: user.phone || '', role: user.role };
 }
 
 async function authMe(db, req) {
@@ -1088,13 +1089,28 @@ function sellerPublic(s) {
 async function saveSellerProfile(db, req, body) {
   const user = await requireRole(req, db, ['seller','admin','super_admin']);
   const seller = await getSellerByUser(db,user.id,false);
+  const storeName=text(body.store_name,120);
+  if(storeName.length<2) throw new HttpError(400,'Enter a business/store name with at least 2 characters.');
   const { rows } = await db.query(
-    `UPDATE market_sellers SET description=$2,phone=$3,whatsapp=$4,city=$5,state=$6,bank_name=$7,bank_code=$8,
-      account_number=$9,account_name=$10,updated_at=now() WHERE id=$1 RETURNING *`,
-    [seller.id,text(body.description,1500),text(body.phone,40),text(body.whatsapp,40),text(body.city,80),text(body.state,80),text(body.bank_name,120),encryptField(body.bank_code),encryptField(body.account_number),text(body.account_name,120)]
+    `UPDATE market_sellers SET store_name=$2,description=$3,phone=$4,whatsapp=$5,city=$6,state=$7,bank_name=$8,bank_code=$9,
+      account_number=$10,account_name=$11,updated_at=now() WHERE id=$1 RETURNING *`,
+    [seller.id,storeName,text(body.description,1500),text(body.phone,40),text(body.whatsapp,40),text(body.city,80),text(body.state,80),text(body.bank_name,120),encryptField(body.bank_code),encryptField(body.account_number),text(body.account_name,120)]
   );
-  await audit(db,user.id,'SELLER_PROFILE_UPDATED','seller',seller.id);
+  await db.query('UPDATE market_users SET business_name=$2,updated_at=now() WHERE id=$1',[user.id,storeName]);
+  await audit(db,user.id,'SELLER_PROFILE_UPDATED','seller',seller.id,{store_name_changed:storeName!==seller.store_name});
   return { seller: sellerPublic(rows[0]) };
+}
+
+async function saveBuyerProfile(db,req,body) {
+  const user=await requireRole(req,db,['buyer']);
+  const fullName=text(body.full_name,120),businessName=text(body.business_name,120),phone=text(body.phone,40);
+  if(fullName.length<2) throw new HttpError(400,'Enter your full name with at least 2 characters.');
+  const {rows}=await db.query(
+    'UPDATE market_users SET full_name=$2,business_name=$3,phone=$4,updated_at=now() WHERE id=$1 RETURNING id,full_name,email,business_name,phone,role',
+    [user.id,fullName,businessName,phone]
+  );
+  await audit(db,user.id,'BUYER_PROFILE_UPDATED','user',user.id,{business_name_changed:businessName!==(user.business_name||'')});
+  return {user:publicUser(rows[0])};
 }
 
 async function saveProduct(db,req,body){
@@ -2090,6 +2106,7 @@ async function handle(db,req,res,body) {
   if(action==='seller.apply') return applySeller(db,req,body);
   if(action==='seller.dashboard') return sellerDashboard(db,req);
   if(action==='seller.profile') return saveSellerProfile(db,req,body);
+   if(action==='buyer.profile') return saveBuyerProfile(db,req,body);
   if(action==='seller.product.save') return saveProduct(db,req,body);
   if(action==='seller.products.bulk') return bulkSaveProducts(db,req,body);
   if(action==='seller.fulfill') return sellerFulfill(db,req,body);
