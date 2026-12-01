@@ -1287,7 +1287,7 @@ async function checkout(db, req, body) {
        WHERE a.referred_user_id=$1 LIMIT 1`,[user.id]
     );
     const requestedOfferId=text(body.affiliate_offer_id,50);
-    let affiliateOfferId=null;
+    let affiliateOfferId=null,affiliateOfferAffiliateId=null;
     if(requestedOfferId){
       if(!/^[0-9a-f-]{36}$/i.test(requestedOfferId)) throw new HttpError(400,'The affiliate campaign reference is invalid.');
       const offerAttribution=await dbClient.query(
@@ -1302,8 +1302,9 @@ async function checkout(db, req, body) {
       if(!offerAttribution.rows[0]) throw new HttpError(403,'This affiliate offer is no longer active or approved for this product.');
       if(offerAttribution.rows[0].owner_user_id===user.id || offerAttribution.rows[0].affiliate_user_id===user.id) throw new HttpError(403,'Self-referrals are not eligible for affiliate commission.');
       affiliateOfferId=offerAttribution.rows[0].id;
+      affiliateOfferAffiliateId=offerAttribution.rows[0].affiliate_user_id;
     }
-    const affiliateUser=affiliateOfferId?null:(attribution.rows[0]?.affiliate_status==='approved'?attribution.rows[0].referrer_user_id:null);
+    const affiliateUser=affiliateOfferAffiliateId||(attribution.rows[0]?.affiliate_status==='approved'?attribution.rows[0].referrer_user_id:null);
     const campaignSlug=text(body.campaign_slug,100)||growthProfile.first_campaign_slug||'';
     const checkoutBreakdown=calculateCheckoutBreakdown({subtotalKobo:subtotal,deliveryKobo:shipping,discountKobo:discount});
     const total = checkoutBreakdown.totalKobo;
@@ -1413,23 +1414,23 @@ async function finalizePaid(db, transaction) {
       );
       if(order.affiliate_offer_id){
         const offer=await client.query(
-          `SELECT o.id,o.commission_bps,o.owner_user_id,a.affiliate_user_id
+          `SELECT o.id,o.product_id,o.commission_bps,o.owner_user_id,a.affiliate_user_id
            FROM market_affiliate_offers o
            JOIN market_affiliate_offer_applications a ON a.offer_id=o.id AND a.status='approved'
            WHERE o.id=$1 AND a.affiliate_user_id=$2 LIMIT 1`,
-          [order.affiliate_offer_id, (await client.query('SELECT affiliate_user_id FROM market_affiliate_offer_applications WHERE offer_id=$1 ORDER BY updated_at DESC LIMIT 1',[order.affiliate_offer_id])).rows[0]?.affiliate_user_id||null]
+          [order.affiliate_offer_id,order.affiliate_user_id]
         );
         if(offer.rows[0]){
           const totals=await client.query(
             `SELECT COALESCE(sum(unit_price_kobo*quantity),0)::bigint AS sale,
              COALESCE(sum(commission_kobo),0)::bigint AS fee
-             FROM market_order_items WHERE order_id=$1 AND product_id=(SELECT product_id FROM market_affiliate_offers WHERE id=$2)`,
-            [order.id,order.affiliate_offer_id]
+             FROM market_order_items WHERE order_id=$1 AND product_id=$2`,
+            [order.id,offer.rows[0].product_id]
           );
           const sale=Number(totals.rows[0]?.sale||0),fee=Number(totals.rows[0]?.fee||0);
           const promoDiscount=Number(order.discount_kobo||0);
           const availableFee=Math.max(0,fee-Math.min(fee,promoDiscount));
-          const commission=Math.min(availableFee,Math.round(sale*Number((await client.query('SELECT commission_bps FROM market_affiliate_offers WHERE id=$1',[order.affiliate_offer_id])).rows[0]?.commission_bps||0)/10000));
+          const commission=Math.min(availableFee,Math.round(sale*Number(offer.rows[0].commission_bps||0)/10000));
           if(sale>0&&commission>0){
             const conversion=await client.query(
               `INSERT INTO market_affiliate_offer_conversions(offer_id,affiliate_user_id,owner_user_id,external_order_ref,sale_amount_kobo,commission_kobo,evidence_url)
@@ -1448,7 +1449,7 @@ async function finalizePaid(db, transaction) {
       const referralOwner=await client.query(
         `SELECT o.affiliate_user_id AS referrer_user_id,g.referral_code,g.affiliate_status,g.affiliate_commission_bps
          FROM market_orders o JOIN market_growth_profiles g ON g.user_id=o.affiliate_user_id
-         WHERE o.id=$1 AND o.affiliate_user_id IS NOT NULL LIMIT 1`,[order.id]
+         WHERE o.id=$1 AND o.affiliate_user_id IS NOT NULL AND o.affiliate_offer_id IS NULL LIMIT 1`,[order.id]
       );
       if(referralOwner.rows[0]?.affiliate_status==='approved' && Number(referralOwner.rows[0].affiliate_commission_bps)>0) {
         const totals=await client.query(
