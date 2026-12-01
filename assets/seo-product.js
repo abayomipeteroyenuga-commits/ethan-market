@@ -1,4 +1,17 @@
 'use strict';
+(function captureAffiliateCampaign(){
+  const params=new URLSearchParams(location.search),offer=String(params.get('affiliate_offer')||'').trim().slice(0,50);
+  if(!offer)return;
+  try{
+    const key='ethan-market-growth-attribution-v1',current=JSON.parse(localStorage.getItem(key)||'{}')||{};
+    if(!current.offer){
+      current.offer=offer;
+      const ref=String(params.get('ref')||'').trim().toUpperCase().slice(0,40);
+      if(ref)current.ref=ref;
+      localStorage.setItem(key,JSON.stringify(current));
+    }
+  }catch{}
+})();
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-add-product]');
   if(!button)return;
