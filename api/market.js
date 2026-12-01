@@ -1443,6 +1443,12 @@ async function finalizePaid(db, transaction) {
               target_tab:'growth',dedupe_key:`affiliate-offer-sale:${order.id}`,
               metadata:{order_id:order.id,order_number:order.order_number,offer_id:order.affiliate_offer_id,commission_kobo:commission}
             });
+            if(conversion.rows.length) await createNotification(client,offer.rows[0].owner_user_id,{
+              type:'affiliate_offer_sale_review',title:'An affiliate sale needs your review',
+              message:`An affiliate generated paid ETHAN MARKET order ${order.order_number}. Review the sale and commission in your affiliate workspace.`,
+              target_tab:'growth',dedupe_key:`affiliate-offer-owner-sale:${order.id}`,
+              metadata:{order_id:order.id,order_number:order.order_number,offer_id:order.affiliate_offer_id,affiliate_user_id:offer.rows[0].affiliate_user_id,commission_kobo:commission}
+            });
           }
         }
       }
