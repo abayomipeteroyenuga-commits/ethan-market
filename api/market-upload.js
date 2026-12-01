@@ -45,7 +45,9 @@ module.exports=async function handler(req,res){
     if(!rows.length)throw Object.assign(new Error('Your session has ended. Please sign in again.'),{status:401});
     const user=rows[0];
     const isAdmin=['admin','super_admin'].includes(user.role);
-    if(!isAdmin&&!(user.role==='seller'&&user.seller_status==='approved'))throw Object.assign(new Error('Only approved sellers and marketplace administrators can upload product photos.'),{status:403});
+    const affiliateUpload=req.body.purpose==='affiliate';
+    if(affiliateUpload){if(!['buyer','seller','admin','super_admin'].includes(user.role))throw Object.assign(new Error('Sign in with an eligible Ethan Market account to upload affiliate photos.'),{status:403});}
+    else if(!isAdmin&&!(user.role==='seller'&&user.seller_status==='approved'))throw Object.assign(new Error('Only approved sellers and marketplace administrators can upload marketplace product photos.'),{status:403});
     const fileName=safeFilename(req.body.file_name);
     const mime=String(req.body.mime_type||'');
     if(!['image/jpeg','image/png','image/webp','image/avif'].includes(mime))throw Object.assign(new Error('Only JPG, PNG, WebP or AVIF images are accepted.'),{status:400});
@@ -54,7 +56,7 @@ module.exports=async function handler(req,res){
     const buffer=Buffer.from(base64,'base64');
     if(buffer.length>2.5*1024*1024||!validImage(buffer,mime))throw Object.assign(new Error('The uploaded file is not a valid supported image or exceeds 2.5 MB.'),{status:400});
     if(!process.env.BLOB_READ_WRITE_TOKEN)throw Object.assign(new Error('Product image storage is not configured.'),{status:503});
-    const path=`products/${user.id}/${crypto.randomUUID()}-${fileName}`;
+    const path=`${affiliateUpload?'affiliate':'products'}/${user.id}/${crypto.randomUUID()}-${fileName}`;
     const blob=await put(path,buffer,{access:'public',contentType:mime,addRandomSuffix:true,token:process.env.BLOB_READ_WRITE_TOKEN,cacheControlMaxAge:31536000});
     return send(res,200,{data:{url:blob.url,pathname:blob.pathname,size:buffer.length,contentType:mime}});
   }catch(error){
