@@ -117,6 +117,7 @@ const schema = [
   `ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS promo_code text NOT NULL DEFAULT ''`,
   `ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS campaign_slug text NOT NULL DEFAULT ''`,
   `ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS affiliate_user_id uuid REFERENCES market_users(id)`,
+  `ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS affiliate_offer_id uuid`,
   `CREATE TABLE IF NOT EXISTS market_growth_profiles (
     user_id uuid PRIMARY KEY REFERENCES market_users(id) ON DELETE CASCADE,
     referral_code text NOT NULL UNIQUE,
@@ -348,7 +349,11 @@ async function ensureSchema() {
       );
       return Number(result.rows[0]?.count || 0);
     };
-    if (await countTables(db) === requiredTables.length) return;
+    if (await countTables(db) === requiredTables.length) {
+      const offerColumn = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='market_orders' AND column_name='affiliate_offer_id'");
+      if (!offerColumn.rows.length) await db.query('ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS affiliate_offer_id uuid');
+      return;
+    }
 
     // Serialize only a genuine schema bootstrap. Re-check after obtaining the
     // lock in case another cold-start instance completed it while we waited.
@@ -1281,7 +1286,24 @@ async function checkout(db, req, body) {
        FROM market_growth_attributions a JOIN market_growth_profiles g ON g.user_id=a.referrer_user_id
        WHERE a.referred_user_id=$1 LIMIT 1`,[user.id]
     );
-    const affiliateUser=attribution.rows[0]?.affiliate_status==='approved'?attribution.rows[0].referrer_user_id:null;
+    const requestedOfferId=text(body.affiliate_offer_id,50);
+    let affiliateOfferId=null;
+    if(requestedOfferId){
+      if(!/^[0-9a-f-]{36}$/i.test(requestedOfferId)) throw new HttpError(400,'The affiliate campaign reference is invalid.');
+      const offerAttribution=await dbClient.query(
+        `SELECT o.id,o.owner_user_id,g.user_id AS affiliate_user_id
+         FROM market_affiliate_offers o
+         JOIN market_growth_profiles g ON g.referral_code=$2 AND g.affiliate_status='approved'
+         JOIN market_affiliate_offer_applications a ON a.offer_id=o.id AND a.affiliate_user_id=g.user_id AND a.status='approved'
+         WHERE o.id=$1 AND o.approval_status='active' AND o.offer_type='market_product'
+           AND o.product_id=ANY($3::uuid[]) LIMIT 1`,
+        [requestedOfferId,text(body.referral_code,40).toUpperCase(),ids]
+      );
+      if(!offerAttribution.rows[0]) throw new HttpError(403,'This affiliate offer is no longer active or approved for this product.');
+      if(offerAttribution.rows[0].owner_user_id===user.id || offerAttribution.rows[0].affiliate_user_id===user.id) throw new HttpError(403,'Self-referrals are not eligible for affiliate commission.');
+      affiliateOfferId=offerAttribution.rows[0].id;
+    }
+    const affiliateUser=affiliateOfferId?null:(attribution.rows[0]?.affiliate_status==='approved'?attribution.rows[0].referrer_user_id:null);
     const campaignSlug=text(body.campaign_slug,100)||growthProfile.first_campaign_slug||'';
     const checkoutBreakdown=calculateCheckoutBreakdown({subtotalKobo:subtotal,deliveryKobo:shipping,discountKobo:discount});
     const total = checkoutBreakdown.totalKobo;
@@ -1295,9 +1317,9 @@ async function checkout(db, req, body) {
     };
     if (physical && (!recipient || !phone || !address.line1 || !address.city || !address.state)) throw new HttpError(400,'Complete the delivery name, phone, street, city and state for physical items.');
     await dbClient.query(
-      `INSERT INTO market_orders(id,order_number,buyer_id,buyer_email,recipient_name,phone,subtotal_kobo,shipping_kobo,total_kobo,paystack_reference,shipping_address,buyer_note,discount_kobo,promo_code,campaign_slug,affiliate_user_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-      [orderId,orderNumber,user.id,user.email,recipient,phone,subtotal,shipping,total,ref,JSON.stringify(address),text(body.buyer_note,1000),discount,promo?.code||'',campaignSlug,affiliateUser]
+      `INSERT INTO market_orders(id,order_number,buyer_id,buyer_email,recipient_name,phone,subtotal_kobo,shipping_kobo,total_kobo,paystack_reference,shipping_address,buyer_note,discount_kobo,promo_code,campaign_slug,affiliate_user_id,affiliate_offer_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [orderId,orderNumber,user.id,user.email,recipient,phone,subtotal,shipping,total,ref,JSON.stringify(address),text(body.buyer_note,1000),discount,promo?.code||'',campaignSlug,affiliateUser,affiliateOfferId]
     );
     for (const it of itemSnapshots) {
       await dbClient.query(
@@ -1389,6 +1411,40 @@ async function finalizePaid(db, transaction) {
          first_order_id=COALESCE(first_order_id,$2),first_order_at=COALESCE(first_order_at,now())
          WHERE referred_user_id=$1 AND first_order_at IS NULL`,[order.buyer_id,order.id]
       );
+      if(order.affiliate_offer_id){
+        const offer=await client.query(
+          `SELECT o.id,o.commission_bps,o.owner_user_id,a.affiliate_user_id
+           FROM market_affiliate_offers o
+           JOIN market_affiliate_offer_applications a ON a.offer_id=o.id AND a.status='approved'
+           WHERE o.id=$1 AND a.affiliate_user_id=$2 LIMIT 1`,
+          [order.affiliate_offer_id, (await client.query('SELECT affiliate_user_id FROM market_affiliate_offer_applications WHERE offer_id=$1 ORDER BY updated_at DESC LIMIT 1',[order.affiliate_offer_id])).rows[0]?.affiliate_user_id||null]
+        );
+        if(offer.rows[0]){
+          const totals=await client.query(
+            `SELECT COALESCE(sum(unit_price_kobo*quantity),0)::bigint AS sale,
+             COALESCE(sum(commission_kobo),0)::bigint AS fee
+             FROM market_order_items WHERE order_id=$1 AND product_id=(SELECT product_id FROM market_affiliate_offers WHERE id=$2)`,
+            [order.id,order.affiliate_offer_id]
+          );
+          const sale=Number(totals.rows[0]?.sale||0),fee=Number(totals.rows[0]?.fee||0);
+          const promoDiscount=Number(order.discount_kobo||0);
+          const availableFee=Math.max(0,fee-Math.min(fee,promoDiscount));
+          const commission=Math.min(availableFee,Math.round(sale*Number((await client.query('SELECT commission_bps FROM market_affiliate_offers WHERE id=$1',[order.affiliate_offer_id])).rows[0]?.commission_bps||0)/10000));
+          if(sale>0&&commission>0){
+            const conversion=await client.query(
+              `INSERT INTO market_affiliate_offer_conversions(offer_id,affiliate_user_id,owner_user_id,external_order_ref,sale_amount_kobo,commission_kobo,evidence_url)
+               VALUES($1,$2,$3,$4,$5,$6,'') ON CONFLICT(offer_id,external_order_ref) DO NOTHING RETURNING id`,
+              [order.affiliate_offer_id,offer.rows[0].affiliate_user_id,offer.rows[0].owner_user_id,'ETHAN-'+order.order_number,sale,commission]
+            );
+            if(conversion.rows.length) await createNotification(client,offer.rows[0].affiliate_user_id,{
+              type:'affiliate_offer_conversion',title:'A campaign sale was recorded',
+              message:`A buyer completed ETHAN MARKET order ${order.order_number} through your campaign link. Your commission is pending owner review.`,
+              target_tab:'growth',dedupe_key:`affiliate-offer-sale:${order.id}`,
+              metadata:{order_id:order.id,order_number:order.order_number,offer_id:order.affiliate_offer_id,commission_kobo:commission}
+            });
+          }
+        }
+      }
       const referralOwner=await client.query(
         `SELECT o.affiliate_user_id AS referrer_user_id,g.referral_code,g.affiliate_status,g.affiliate_commission_bps
          FROM market_orders o JOIN market_growth_profiles g ON g.user_id=o.affiliate_user_id
@@ -1791,6 +1847,10 @@ async function adminResolveDispute(db,req,body) {
       await client.query(
         "UPDATE market_affiliate_conversions SET status='void' WHERE order_id=$1 AND status IN ('pending','approved')",
         [rows[0].order_id]
+      );
+      await client.query(
+        "UPDATE market_affiliate_offer_conversions SET status='void',review_note='Voided after buyer-favour dispute resolution' WHERE external_order_ref=$1 AND status IN ('pending','approved')",
+        ['ETHAN-'+rows[0].order_number]
       );
     }
     const resolutionText=outcome==='seller'
