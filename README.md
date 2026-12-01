@@ -90,6 +90,13 @@ The marketplace includes an affiliate network at `/affiliate`, sharing the exist
 - External partner conversions are owner-verified reports in this release; they are not automatically detected from a third-party checkout and ETHAN does not initiate external partner commission transfers. Do not describe a submitted conversion as payable until the owner approves it and the agreed payout is completed.
 - The original marketplace referral programme remains available separately in the Growth workspace.
 
+## ETHAN AFFILIATE 2.0 tracking hardening
+
+- Referral click counts now deduplicate the same browser/network fingerprint for each offer and affiliate over a rolling 24-hour window; common link-preview bots and crawlers are excluded from click totals. The visitor fingerprint is stored as a one-way SHA-256 hash, not as a raw IP address.
+- Duplicate merchant order references for the same offer are rejected with a clear conflict response rather than a server error.
+- Offer cards display all submitted product photos (up to five), listed price and availability when provided, alongside commission and confirmed-sale counts.
+- These controls improve reporting quality but do not prove a click represents a unique person or automatically verify third-party sales.
+
 ## Payment behaviour
 
 The backend initializes Paystack transactions server-side. It verifies the transaction status, exact amount, currency and reference before setting an order to paid. Webhook events are validated against the raw request body and the current timestamped Paystack signature format, with legacy signature support. Fulfilment and payout-ledger creation are idempotent.
