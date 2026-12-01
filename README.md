@@ -82,7 +82,7 @@ The admin dashboard includes a Growth workspace for acquisition campaigns, promo
 
 The marketplace includes an affiliate network at `/affiliate`, sharing the existing ETHAN MARKET account/session system and Neon database.
 
-- Approved affiliates can browse active product and service campaigns, apply to promote offers, and receive unique tracked referral links.
+- Any registered ETHAN MARKET account may apply to become an affiliate, regardless of buyer, seller, student, creator, professional or business status. Ethan administrators approve applications; seller status is not required. Once approved, affiliates can browse active product and service campaigns, apply to promote offers, and receive unique tracked referral links.
 - Product owners and external businesses can submit offers, choose a commission rate from 1% to 50%, review promoter applications, and view tracked campaign clicks.
 - New offers require marketplace administrator moderation before they are published.
 - Affiliates submit sale references and optional HTTPS evidence. The product owner must verify each sale before approving the commission; the owner records the completed payout reference when payment has been made.
