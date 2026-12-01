@@ -92,7 +92,7 @@ The marketplace includes an affiliate network at `/affiliate`, sharing the exist
 
 ## ETHAN AFFILIATE 2.0 marketplace-order attribution
 
-- Approved affiliates promoting an active ETHAN MARKET product offer are attributed through the campaign link and checkout. The campaign conversion is created only after Paystack payment verification/webhook confirms a successful payment.
+- Approved affiliates promoting an active ETHAN MARKET product offer are attributed through the campaign link, product SEO landing page, cart hand-off and checkout. The campaign conversion is created only after Paystack payment verification/webhook confirms a successful payment.
 - Campaign commissions are calculated from the promoted product sale and capped by the marketplace fee available on that product after any applicable promotion discount. Seller net earnings and the existing seller payout ledger are not reduced.
 - Campaign sales enter the existing affiliate offer conversion review workflow as pending; the offer owner or administrator must approve and record the cleared payout reference. Self-referrals are blocked. Buyer-favour dispute resolutions void unpaid campaign conversions.
 - External merchant offers remain owner-reported until the merchant installs a verified integration; passing tracking parameters alone does not confirm an external sale.
