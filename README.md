@@ -17,6 +17,8 @@ ETHAN MARKET is a multi-vendor marketplace for physical and digital products, po
 - Product SEO pages: `/product/{slug}/{product-id}`
 - Seller storefronts: `/store/{store-slug}`
 - Buyer protection information: `/buyer-protection`
+- Affiliate portal: `/affiliate` (ETHAN AFFILIATE NETWORK)
+- Affiliate API: `/api/affiliate`
 - Dynamic product and store sitemaps: `/sitemap-products.xml`, `/sitemap-stores.xml`
 - Marketplace API: `/api/market`
 - Payment webhook: `/api/market-webhook`
@@ -75,6 +77,18 @@ The admin dashboard includes a Growth workspace for acquisition campaigns, promo
 - Growth events include page/product/store views and signup/checkout activity. Tracking is rate limited and is not an assurance of unique human visitors.
 - Buyers can share personal invite links using the native device share sheet or WhatsApp. Approved sellers receive a share-ready store URL and direct links for their active products in the Grow & refer workspace.
 - Marketplace administrators have a launch-message kit for buyer and seller outreach, alongside campaign-specific tracking links for channel attribution.
+
+## ETHAN AFFILIATE NETWORK
+
+The marketplace includes an affiliate network at `/affiliate`, sharing the existing ETHAN MARKET account/session system and Neon database.
+
+- Approved affiliates can browse active product and service campaigns, apply to promote offers, and receive unique tracked referral links.
+- Product owners and external businesses can submit offers, choose a commission rate from 1% to 50%, review promoter applications, and view tracked campaign clicks.
+- New offers require marketplace administrator moderation before they are published.
+- Affiliates submit sale references and optional HTTPS evidence. The product owner must verify each sale before approving the commission; the owner records the completed payout reference when payment has been made.
+- Affiliate offer, application, click and conversion records use additive `CREATE TABLE IF NOT EXISTS` schema creation. Existing marketplace tables, customer records, orders and seller settlement records are not replaced.
+- External partner conversions are owner-verified reports in this release; they are not automatically detected from a third-party checkout and ETHAN does not initiate external partner commission transfers. Do not describe a submitted conversion as payable until the owner approves it and the agreed payout is completed.
+- The original marketplace referral programme remains available separately in the Growth workspace.
 
 ## Payment behaviour
 
@@ -147,6 +161,7 @@ The schema is initialized by the first successful API request using `CREATE TABL
 - `1.1.1`: serialize first-run database schema creation across concurrent serverless cold starts using a PostgreSQL advisory lock.
 - `1.2.0`: buyer receipt confirmation, per-item dispute management, seller responses, conditional payout eligibility and crawlable product/store SEO pages with structured data and dynamic sitemaps.
 - `1.8.0`: buyer sharing prompts, native/WhatsApp invite sharing, seller store and product marketing links, admin launch-message kit and acquisition cache rotation.
+- `1.9.0`: ETHAN AFFILIATE NETWORK with moderated partner offers, affiliate applications, tracked campaign links, owner-verified sales reports and payout references.
 
 ## Operational notes
 
