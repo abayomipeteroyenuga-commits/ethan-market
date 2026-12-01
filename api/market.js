@@ -634,7 +634,7 @@ async function growthDashboard(db,req) {
 }
 
 async function applyAffiliate(db,req) {
-  const user=await requireRole(req,db,['buyer','seller']);
+  const user=await currentUser(req,db,true);
   const profile=await ensureGrowthProfile(db,user.id);
   if(profile.affiliate_status==='approved') return {status:'approved'};
   if(profile.affiliate_status==='pending') return {status:'pending'};
