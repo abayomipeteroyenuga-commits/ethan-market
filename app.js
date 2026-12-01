@@ -21,7 +21,11 @@ function captureGrowthAttribution() {
   const params=new URLSearchParams(location.search);
   const current=readGrowthAttribution();
   const next={...current};
-  if(!next.ref && params.get('ref')) next.ref=String(params.get('ref')).trim().toUpperCase().slice(0,40);
+  const incomingOffer=String(params.get('affiliate_offer')||'').trim().slice(0,50);
+  if(incomingOffer&&!next.offer){
+    next.offer=incomingOffer;
+    if(params.get('ref')) next.ref=String(params.get('ref')).trim().toUpperCase().slice(0,40);
+  }else if(!next.ref && params.get('ref')) next.ref=String(params.get('ref')).trim().toUpperCase().slice(0,40);
   if(!next.campaign && params.get('utm_campaign')) next.campaign=String(params.get('utm_campaign')).trim().toLowerCase().slice(0,100);
   if(!next.source && params.get('utm_source')) next.source=String(params.get('utm_source')).trim().slice(0,80);
   if(!next.medium && params.get('utm_medium')) next.medium=String(params.get('utm_medium')).trim().slice(0,80);
@@ -30,7 +34,7 @@ function captureGrowthAttribution() {
 }
 function growthPayload() {
   const item=readGrowthAttribution();
-  return {referral_code:item.ref||'',campaign_slug:item.campaign||'',utm_source:item.source||'',utm_medium:item.medium||''};
+  return {referral_code:item.ref||'',affiliate_offer_id:item.offer||'',campaign_slug:item.campaign||'',utm_source:item.source||'',utm_medium:item.medium||''};
 }
 async function trackGrowthEvent(eventType) {
   const data=readGrowthAttribution();
