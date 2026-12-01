@@ -90,6 +90,13 @@ The marketplace includes an affiliate network at `/affiliate`, sharing the exist
 - External partner conversions are owner-verified reports in this release; they are not automatically detected from a third-party checkout and ETHAN does not initiate external partner commission transfers. Do not describe a submitted conversion as payable until the owner approves it and the agreed payout is completed.
 - The original marketplace referral programme remains available separately in the Growth workspace.
 
+## ETHAN AFFILIATE 2.0 marketplace-order attribution
+
+- Approved affiliates promoting an active ETHAN MARKET product offer are attributed through the campaign link and checkout. The campaign conversion is created only after Paystack payment verification/webhook confirms a successful payment.
+- Campaign commissions are calculated from the promoted product sale and capped by the marketplace fee available on that product after any applicable promotion discount. Seller net earnings and the existing seller payout ledger are not reduced.
+- Campaign sales enter the existing affiliate offer conversion review workflow as pending; the offer owner or administrator must approve and record the cleared payout reference. Self-referrals are blocked. Buyer-favour dispute resolutions void unpaid campaign conversions.
+- External merchant offers remain owner-reported until the merchant installs a verified integration; passing tracking parameters alone does not confirm an external sale.
+
 ## ETHAN AFFILIATE 2.0 tracking hardening
 
 - Referral click counts now deduplicate the same browser/network fingerprint for each offer and affiliate over a rolling 24-hour window; common link-preview bots and crawlers are excluded from click totals. The visitor fingerprint is stored as a one-way SHA-256 hash, not as a raw IP address.
