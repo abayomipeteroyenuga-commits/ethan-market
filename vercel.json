@@ -136,6 +136,14 @@
   ],
   "rewrites": [
     {
+      "source": "/affiliate",
+      "destination": "/affiliate.html"
+    },
+    {
+      "source": "/affiliate/",
+      "destination": "/affiliate.html"
+    },
+    {
       "source": "/buyer-protection",
       "destination": "/buyer-protection.html"
     },
